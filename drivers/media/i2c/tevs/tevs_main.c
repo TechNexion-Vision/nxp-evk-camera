@@ -271,7 +271,7 @@
 #define TEVS_BSL_MODE_NORMAL_IDX				(0U << 0)
 #define TEVS_BSL_MODE_FLASH_IDX					(1U << 0)
 #define TEVS_MAX_FPS							HOST_COMMAND_ISP_CTRL_PREVIEW_MAX_FPS
-#define TEVS_MAX_FPS_MASK						0x00FFU
+#define TEVS_MAX_FPS_MASK						0xFFFFU
 #define TEVS_DENOISE							HOST_COMMAND_ISP_CTRL_DENOISE
 #define TEVS_DENOISE_MAX						HOST_COMMAND_ISP_CTRL_DENOISE_MAX
 #define TEVS_DENOISE_MIN						HOST_COMMAND_ISP_CTRL_DENOISE_MIN
@@ -303,6 +303,7 @@
 #define TOTAL_MICROSEC_PERSEC					1000000U
 
 #define TEVS_IMG_FORMAT_UYVY					0x50U
+#define TEVS_IMG_FORMAT_RGB565					0x41U
 
 #define TEVS_LINK_FREQUENCY_DEFAULT				400000000ull
 #define TEVS_PIXEL_RATE_DEFAULT					200000000ull
@@ -801,12 +802,17 @@ static int tevs_enum_frame_size(struct v4l2_subdev *sub_dev,
 {
 	struct tevs *tevs = container_of(sub_dev, struct tevs, v4l2_subdev);
 	const struct sensor_info *sensor = &tevs_sensor_table[tevs->selected_sensor];
+	int i;
 
 	if ((fse->pad != 0) ||
 	    (fse->index >= sensor->res_list_size))
 		return -EINVAL;
 
-	if (fse->code != sensor->code_list[0])
+	for (i = 0; i < sensor->code_list_size; i++) {
+		if (fse->code == sensor->code_list[i])
+			break;
+	}
+	if (i >= sensor->code_list_size)
 		return -EINVAL;
 
 	dev_dbg(sub_dev->dev, "%s(), index [%u]\n", __func__, fse->index);
@@ -892,7 +898,7 @@ static int tevs_set_fmt(struct v4l2_subdev *sub_dev,
 	struct v4l2_mbus_framefmt *mbus_fmt = &format->format;
 	struct tevs *tevs = container_of(sub_dev, struct tevs, v4l2_subdev);
 	const struct sensor_info *sensor = &tevs_sensor_table[tevs->selected_sensor];
-	int i;
+	int i, j;
 
 	if (format->pad != 0)
 		return -EINVAL;
@@ -913,9 +919,17 @@ static int tevs_set_fmt(struct v4l2_subdev *sub_dev,
 	dev_dbg(sub_dev->dev, "%s() selected mode index [%d]\n", __func__,
 		tevs->selected_mode);
 
+	for (j = 0; j < sensor->code_list_size; j++) {
+		if (mbus_fmt->code == sensor->code_list[j])
+			break;
+	}
+	if (j == sensor->code_list_size)
+		mbus_fmt->code = sensor->code_list[0];
+
+	dev_dbg(sub_dev->dev, "%s() code [0x%x]\n", __func__, mbus_fmt->code);
+
 	mbus_fmt->width = sensor->res_list[i].width;
 	mbus_fmt->height = sensor->res_list[i].height;
-	mbus_fmt->code = sensor->code_list[0];
 	mbus_fmt->field = V4L2_FIELD_NONE;
 	mbus_fmt->colorspace = V4L2_COLORSPACE_SRGB;
 	mbus_fmt->ycbcr_enc = V4L2_MAP_YCBCR_ENC_DEFAULT(mbus_fmt->colorspace);
@@ -1057,6 +1071,8 @@ static int tevs_get_frame_desc(struct v4l2_subdev *sub_dev, unsigned int pad,
 			MIPI_CSI2_DT_RAW12 :
 		tevs->fmt.code == MEDIA_BUS_FMT_SGRBG16_1X16 ?
 			MIPI_CSI2_DT_RAW16 :
+		tevs->fmt.code == MEDIA_BUS_FMT_RGB565_1X16 ?
+			MIPI_CSI2_DT_RGB565 :
 			MIPI_CSI2_DT_YUV422_8B;
 	fd->num_entries = 1;
 
